@@ -4,10 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>Tanya & Sourabh</title>
-<meta name="claude:search" content="A private two-person romantic chat app for Tanya and Sourabh, premium soft pink and lavender design like a cozy polished Telegram clone with slow falling golden leaves. Real online/last seen status, text, photos, videos, voice notes, profile pictures, typing indicator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+
+<!-- ====== FIREBASE SDK (compat version — simple global API) ====== -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+
 <style>
 :root{
   --bg1:#fff3f8; --bg2:#f5ecff; --bg3:#ffe9f1;
@@ -53,7 +59,6 @@ button{font-family:inherit;}
 @keyframes fall{from{transform:translateY(-10vh) rotate(0deg);} to{transform:translateY(110vh) rotate(25deg);}}
 @keyframes sway{0%,100%{margin-left:0px;} 50%{margin-left:26px;}}
 #login,#chat{position:relative; z-index:1; min-height:0;}
-/* ---- Login ---- */
 #login{flex:1; display:flex; align-items:center; justify-content:center; padding:24px; min-height:0; overflow-y:auto;}
 .card{background:var(--input-bg); border-radius:28px; padding:38px 28px; box-shadow:var(--shadow); width:100%; max-width:370px; text-align:center; animation:cardIn .5s cubic-bezier(.2,.9,.3,1.15); border:1px solid var(--card-border); position:relative;}
 .card::before{content:"";position:absolute; inset:-2px; border-radius:30px; padding:2px; background:linear-gradient(135deg,var(--accent),var(--accent2),var(--gold)); -webkit-mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite:xor; mask-composite:exclude; opacity:.5; pointer-events:none;}
@@ -74,7 +79,6 @@ input[type=password]:focus,input.pwdField:focus{border-color:var(--accent); box-
 #loginBtn{width:100%; padding:15px; border:none; border-radius:16px; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; font-weight:700; font-size:1rem; cursor:pointer; transition:.15s; box-shadow:0 8px 22px var(--ring); letter-spacing:.3px;}
 #loginBtn:active{transform:scale(.97);}
 #err{color:#e0356f; font-size:.85rem; min-height:18px; margin-top:8px; font-weight:500;}
-/* ---- Chat ---- */
 #chat{flex:1; display:none; flex-direction:column; height:100%; min-height:0;}
 header{background:linear-gradient(120deg,var(--header1),var(--header2)); color:#fff; padding:14px 16px; padding-top:calc(14px + env(safe-area-inset-top,0px)); display:flex; align-items:center; gap:10px; box-shadow:var(--shadow); flex-shrink:0;}
 .avatar{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:1.1rem;font-weight:700;flex-shrink:0;overflow:hidden; border:2px solid rgba(255,255,255,.4); position:relative;}
@@ -87,6 +91,11 @@ header .status{font-size:.74rem; opacity:.92;}
 #myAvatarBtn,#logoutBtn{background:none;border:none;cursor:pointer;padding:0;}
 #logoutBtn{font-size:1.3rem; opacity:.9; margin-left:2px; color:#fff; transition:.15s;}
 #logoutBtn:active{transform:scale(.85);}
+#banner{display:none; font-size:.78rem; padding:9px 16px; text-align:center; line-height:1.5; flex-shrink:0;}
+#banner.show{display:block;}
+#banner.warn{background:#fff1e6; color:#8a4b14;}
+#banner.err{background:#ffe3ea; color:#99143a;}
+.tick{font-size:.68rem; opacity:.75; margin-left:4px;}
 #messages{flex:1; overflow-y:auto; padding:18px 16px; display:flex; flex-direction:column; gap:4px; scroll-behavior:smooth; min-height:0;}
 .row{display:flex; gap:7px; align-items:flex-end;}
 .row.me{justify-content:flex-end;}
@@ -151,6 +160,7 @@ header .status{font-size:.74rem; opacity:.92;}
     <button id="logoutBtn" title="Log out">&#8646;</button>
     <input type="file" id="avatarInput" accept="image/*">
   </header>
+  <div id="banner"></div>
   <div id="messages"></div>
   <div id="typing"></div>
   <div id="inputBar">
@@ -162,32 +172,44 @@ header .status{font-size:.74rem; opacity:.92;}
   </div>
 </div>
 
-<script type="module">
+<script>
+/* =========================================================================
+   STEP 1: PASTE YOUR FIREBASE CONFIG HERE
+   Get this from: Firebase Console -> Project settings -> General ->
+   "Your apps" -> the </> (Web) icon -> copy the firebaseConfig object.
+   ========================================================================= */
+const firebaseConfig = {
+  apiKey: "PASTE_YOUR_API_KEY_HERE",
+  authDomain: "PASTE_YOUR_PROJECT.firebaseapp.com",
+  projectId: "PASTE_YOUR_PROJECT_ID",
+  storageBucket: "PASTE_YOUR_PROJECT.appspot.com",
+  messagingSenderId: "PASTE_YOUR_SENDER_ID",
+  appId: "PASTE_YOUR_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const storage = firebase.storage();
+
 const USERS = { tanya: { pass: "tanya123", name: "Tanya", initial: "T" },
                 sourabh: { pass: "sourabh123", name: "Sourabh", initial: "S" } };
 const STORAGE_KEY = "ourchat_session_user";
 const ONLINE_WINDOW = 12000;
 const HEARTBEAT_MS = 7000;
 
-let me = null, db = null, assets = null, selected = null, mediaRecorder = null, recChunks = [];
-
+let me = null, selected = null, mediaRecorder = null, recChunks = [];
 const $ = id => document.getElementById(id);
 
 (function spawnLeaves(){
   const layer = $("leafLayer");
-  const n = 20;
   const symbols = ["\u2765","\u273F","\u2764\uFE0F","\uD83C\uDF38"];
-  for(let i=0;i<n;i++){
+  for(let i=0;i<20;i++){
     const el = document.createElement("div");
     el.className = "leaf";
     el.textContent = symbols[Math.floor(Math.random()*symbols.length)];
-    const left = Math.random()*100;
-    const fallDur = 15 + Math.random()*12;
-    const swayDur = 3 + Math.random()*3;
-    const delay = Math.random()*-25;
-    const size = 12 + Math.random()*12;
-    el.style.left = left + "vw";
-    el.style.fontSize = size + "px";
+    el.style.left = (Math.random()*100) + "vw";
+    el.style.fontSize = (12 + Math.random()*12) + "px";
+    const fallDur = 15 + Math.random()*12, swayDur = 3 + Math.random()*3, delay = Math.random()*-25;
     el.style.animationDuration = fallDur + "s, " + swayDur + "s";
     el.style.animationDelay = delay + "s, " + (delay*0.3) + "s";
     layer.appendChild(el);
@@ -199,7 +221,6 @@ $("eyeBtn").onclick = () => {
   $("pwd").type = show ? "text" : "password";
   $("eyeBtn").textContent = show ? "Hide" : "Show";
 };
-
 $("btnTanya").onclick = () => select("tanya");
 $("btnSourabh").onclick = () => select("sourabh");
 function select(u){
@@ -207,7 +228,6 @@ function select(u){
   $("btnTanya").classList.toggle("active", u === "tanya");
   $("btnSourabh").classList.toggle("active", u === "sourabh");
 }
-
 $("loginBtn").onclick = () => {
   $("err").textContent = "";
   if(!selected){ $("err").textContent = "Please choose who you are first."; return; }
@@ -219,10 +239,17 @@ $("loginBtn").onclick = () => {
 };
 $("pwd").addEventListener("keydown", e => { if(e.key === "Enter") $("loginBtn").click(); });
 
-try{
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if(saved && USERS[saved]){ me = saved; startChat(); }
-}catch(e){}
+// sign in anonymously so Firestore/Storage rules (auth != null) are satisfied
+firebase.auth().signInAnonymously().catch(e => console.error("anon auth error", e));
+
+firebase.auth().onAuthStateChanged(user => {
+  if(user){
+    try{
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if(saved && USERS[saved] && !me){ me = saved; startChat(); }
+    }catch(e){}
+  }
+});
 
 function relTime(ts){
   const diff = Date.now() - ts;
@@ -232,8 +259,14 @@ function relTime(ts){
   const d = new Date(ts);
   return d.toLocaleDateString([], {day:'numeric', month:'short'}) + ", " + d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
 }
+function showBanner(text, kind){ const b = $("banner"); b.textContent = text; b.className = "show " + (kind || "warn"); }
+function clearBanner(){ $("banner").className = ""; $("banner").textContent = ""; }
+function esc(s){ return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
-async function startChat(){
+let started = false;
+function startChat(){
+  if(started) return;
+  started = true;
   $("login").style.display = "none";
   $("chat").style.display = "flex";
   const peer = me === "tanya" ? "sourabh" : "tanya";
@@ -241,12 +274,6 @@ async function startChat(){
   $("peerAvatar").firstChild.textContent = USERS[peer].initial;
   $("myAvatarBtn").textContent = USERS[me].initial;
 
-  db = await claude.use("db");
-  assets = await claude.use("assets");
-  if(!db){
-    $("messages").innerHTML = "<p class='empty-hint'>You need to be signed in to claude.ai, with edit access to this chat, for messages to sync.</p>";
-    return;
-  }
   listenProfile(me, $("myAvatarBtn"));
   listenProfile(peer, $("peerAvatar"));
   listenMessages();
@@ -275,12 +302,10 @@ async function startChat(){
 }
 
 function startHeartbeat(){
-  const beat = () => db.doc("presence/" + me).set({ online: true, lastSeen: Date.now() }).catch(()=>{});
+  const beat = () => db.doc("presence/" + me).set({ online:true, lastSeen: Date.now() }).catch(e => console.error("heartbeat error", e));
   beat();
   setInterval(beat, HEARTBEAT_MS);
-  document.addEventListener("visibilitychange", () => {
-    if(document.visibilityState === "visible") beat();
-  });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") beat(); });
 }
 
 function listenPresence(peer){
@@ -302,19 +327,17 @@ function listenPresence(peer){
   }, 5000);
 }
 
-function esc(s){ return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-
 function listenProfile(who, el){
   db.doc("profiles/" + who).onSnapshot(snap => {
     const d = snap.exists ? snap.data() : null;
     const dot = el.querySelector(".dotStatus");
-    if(d && d.avatarId) el.innerHTML = `<img src="/_blob/${d.avatarId}">`;
+    if(d && d.avatarUrl) el.innerHTML = `<img src="${d.avatarUrl}">`;
     else el.textContent = USERS[who].initial;
     if(dot) el.appendChild(dot);
   }, err => console.error("profile sync error", err));
 }
 
-function bubble(from, html, ts){
+function bubble(from, html, ts, pending){
   const row = document.createElement("div");
   row.className = "row " + (from === me ? "me" : "you");
   if(from !== me){
@@ -322,13 +345,14 @@ function bubble(from, html, ts){
     av.className = "avatar small";
     av.textContent = USERS[from].initial;
     db.doc("profiles/" + from).get().then(snap => {
-      if(snap.exists && snap.data().avatarId) av.innerHTML = `<img src="/_blob/${snap.data().avatarId}">`;
+      if(snap.exists && snap.data().avatarUrl) av.innerHTML = `<img src="${snap.data().avatarUrl}">`;
     }).catch(()=>{});
     row.appendChild(av);
   }
+  const tick = from === me ? `<span class="tick">${pending ? "&#128337;" : "&#10003;"}</span>` : "";
   const b = document.createElement("div");
   b.className = "bubble";
-  b.innerHTML = html + `<div class="time">${new Date(ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>`;
+  b.innerHTML = html + `<div class="time">${new Date(ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}${tick}</div>`;
   row.appendChild(b);
   $("messages").appendChild(row);
   requestAnimationFrame(() => { $("messages").scrollTop = $("messages").scrollHeight; });
@@ -345,17 +369,17 @@ function listenMessages(){
       const m = d.data();
       let html = "";
       if(m.text) html += `<div>${esc(m.text)}</div>`;
-      if(m.assetId){
-        const url = "/_blob/" + m.assetId;
-        if(m.kind === "video") html += `<video src="${url}" controls playsinline></video>`;
-        else if(m.kind === "audio") html += `<audio src="${url}" controls></audio>`;
-        else html += `<img src="${url}" onclick="this.requestFullscreen && this.requestFullscreen()">`;
+      if(m.fileUrl){
+        if(m.kind === "video") html += `<video src="${m.fileUrl}" controls playsinline></video>`;
+        else if(m.kind === "audio") html += `<audio src="${m.fileUrl}" controls></audio>`;
+        else html += `<img src="${m.fileUrl}" onclick="this.requestFullscreen && this.requestFullscreen()">`;
       }
-      bubble(m.from, html, m.ts);
+      bubble(m.from, html, m.ts, d.metadata && d.metadata.hasPendingWrites);
     });
   }, err => {
     console.error("message sync error", err);
-    $("messages").innerHTML = "<p class='empty-hint'>Messages can&rsquo;t sync right now. Please make sure both of you opened this chat with <b>Edit access</b> (not just View) &mdash; ask whoever shared the link to change the permission.</p>";
+    $("messages").innerHTML = "<p class='empty-hint'>Messages can&rsquo;t sync. Check your Firebase config and security rules.</p>";
+    showBanner("Could not connect to the database (" + err.code + "). Check your firebaseConfig and Firestore rules.", "err");
   });
 }
 
@@ -382,37 +406,44 @@ async function sendMessage(){
   setTyping(false);
   try{
     await db.collection("messages").add({ from: me, text, ts: Date.now() });
-  }catch(e){ console.error("send error", e); alert("Message could not be sent. Please check you have Edit access to this chat (not just View)."); }
+    clearBanner();
+  }catch(e){
+    console.error("send error", e);
+    showBanner("Message could not be sent (" + (e.code || "unknown") + "). " + (e.message || ""), "err");
+  }
+}
+
+async function uploadToStorage(file, folder){
+  const ref = storage.ref().child(folder + "/" + Date.now() + "_" + file.name.replace(/[^a-zA-Z0-9._-]/g, ""));
+  await ref.put(file);
+  return await ref.getDownloadURL();
 }
 
 async function handleFile(e){
   const file = e.target.files[0];
   e.target.value = "";
-  if(!file || !assets) return;
+  if(!file) return;
   try{
-    const up = await assets.upload(file);
+    const url = await uploadToStorage(file, "media");
     await db.collection("messages").add({
-      from: me, ts: Date.now(), assetId: up.id,
+      from: me, ts: Date.now(), fileUrl: url,
       kind: file.type.startsWith("video") ? "video" : "image"
     });
-  }catch(err){ console.error("file send error", err); alert("Could not send that file. Try again."); }
+  }catch(err){ console.error("file send error", err); showBanner("Could not send that file (" + (err.code||"") + ").", "err"); }
 }
 
 async function handleAvatar(e){
   const file = e.target.files[0];
   e.target.value = "";
-  if(!file || !assets) return;
+  if(!file) return;
   try{
-    const up = await assets.upload(file);
-    await db.doc("profiles/" + me).set({ avatarId: up.id });
-  }catch(err){ console.error("avatar error", err); alert("Could not set your photo. Try again."); }
+    const url = await uploadToStorage(file, "avatars");
+    await db.doc("profiles/" + me).set({ avatarUrl: url });
+  }catch(err){ console.error("avatar error", err); showBanner("Could not set your photo (" + (err.code||"") + ").", "err"); }
 }
 
 async function toggleRecording(){
-  if(mediaRecorder && mediaRecorder.state === "recording"){
-    mediaRecorder.stop();
-    return;
-  }
+  if(mediaRecorder && mediaRecorder.state === "recording"){ mediaRecorder.stop(); return; }
   try{
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     recChunks = [];
@@ -425,15 +456,18 @@ async function toggleRecording(){
       if(blob.size < 500) return;
       const file = new File([blob], "voice-note.webm", { type: "audio/webm" });
       try{
-        const up = await assets.upload(file);
-        await db.collection("messages").add({ from: me, ts: Date.now(), assetId: up.id, kind: "audio" });
-      }catch(err){ console.error("voice note error", err); alert("Could not send voice note. Try again."); }
+        const url = await uploadToStorage(file, "voice");
+        await db.collection("messages").add({ from: me, ts: Date.now(), fileUrl: url, kind: "audio" });
+      }catch(err){ console.error("voice note error", err); showBanner("Could not send voice note (" + (err.code||"") + ").", "err"); }
     };
     mediaRecorder.start();
     $("micBtn").classList.add("recording");
   }catch(err){
     console.error("mic error", err);
-    alert("Couldn't access your microphone. Please allow microphone permission and try again.");
+    let reason = "Couldn't access your microphone (" + (err.name || "unknown") + ").";
+    if(err.name === "NotAllowedError") reason = "Microphone permission was denied. Allow it in your browser's site settings and try again.";
+    else if(err.name === "NotFoundError") reason = "No microphone was found on this device.";
+    showBanner(reason, "err");
   }
 }
 </script>
